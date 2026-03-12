@@ -1,0 +1,185 @@
+// ═══════════════════════════════════════════════════════════════════════════════
+// S.O.F.I.A. 2.0 — gRPC Voice Service Definition
+//
+// Bidirectional streaming RPC for real-time voice calls.
+// Every incoming call (browser via WS bridge, or native gRPC client)
+// is handled through this service.
+//
+// ─── Authentication ───────────────────────────────────────────────────────
+// All RPCs require an API key via gRPC metadata:
+// Key: "x-api-key"
+// Value: "sk_sofia_<hex>" (provided by heybotti admin)
+//
+// ─── Endpoints ──────────────────────────────────────────────────────────
+// gRPC (TLS): grpcs://sofia.heybotti.com:50052 (external clients)
+// gRPC (plain): 127.0.0.1:50051 (internal only)
+// WebSocket: wss://sofia.heybotti.com?apiKey=sk_sofia_...
+//
+// Flutter example:
+// final channel = ClientChannel(
+//   'sofia.heybotti.com',
+//   port: 50052,
+//   options: ChannelOptions(credentials: ChannelCredentials.secure()),
+// );
+// final stub = VoiceServiceClient(channel,
+//   options: CallOptions(metadata: {'x-api-key': 'sk_sofia_...'}));
+//
+// Localhost connections bypass authentication.
+// ═══════════════════════════════════════════════════════════════════════════════
+syntax = "proto3";
+package sofia.voice;
+option java_package = "com.heybotti.sofia.voice";
+option go_package = "heybotti.com/sofia/voice";
+
+// ─── Main Voice Service ─────────────────────────────────────────────────────
+service VoiceService {
+  // Bidirectional streaming: client sends audio + control, server sends audio + events.
+  // One RPC call = one phone call session.
+  rpc StartCall(stream CallRequest) returns (stream CallResponse);
+  // Unary: check server health & capacity before initiating a call.
+  rpc CheckAvailability(AvailabilityRequest) returns (AvailabilityResponse);
+}
+
+// ─── Client → Server Messages ───────────────────────────────────────────────
+message CallRequest {
+  oneof payload {
+    CallInit init = 1;           // First message: sets language, client info
+    AudioChunk audio = 2;       // PCM audio from microphone
+    PingMessage ping = 3;       // Keepalive ping
+    InterruptSignal interrupt = 4;  // User interrupted Sofia
+    SignupRequest signup = 5;   // AEDE voice signup request
+  }
+}
+
+// AEDE Voice Signup — triggered during a call when user wants to sign up
+message SignupRequest {
+  string name = 1;      // User's name (collected by Sofia during conversation)
+  string email = 2;     // Optional email
+  string company = 3;  // Optional company
+  string role = 4;      // Optional role/title
+}
+
+message CallInit {
+  string lang = 1;                    // Language code: "DE", "EN", "DE-BY", etc.
+  string client_ip = 2;               // Client IP (for usage tracking)
+  string client_id = 3;               // Optional: persistent client identifier
+  map<string, string> metadata = 4;  // Optional: user-agent, etc.
+  string voice_id = 5;               // Team voice profile: "sofia", "atlas", "nova", etc.
+}
+
+message AudioChunk {
+  bytes pcm_data = 1;   // Raw PCM Int16LE audio bytes
+  int32 sample_rate = 2;  // Sample rate (default 16000 for input, 24000 for output)
+  int32 channels = 3;   // Channel count (default 1 = mono)
+}
+
+message PingMessage {
+  int64 client_ts = 1;  // Client timestamp (ms)
+}
+
+message InterruptSignal {}
+
+// ─── Server → Client Messages ───────────────────────────────────────────────
+message CallResponse {
+  oneof payload {
+    SessionReady session_ready = 1;
+    AudioChunk audio = 2;             // PCM audio from Sofia
+    SofiaSpeaking sofia_speaking = 3;  // Sofia text caption
+    SofiaDone sofia_done = 4;          // Sofia finished speaking turn
+    ClearBuffer clear_buffer = 5;     // Client should flush audio buffer
+    TimeExceeded time_exceeded = 6;   // Usage limit reached
+    ServerOverloaded server_overloaded = 7;  // Server at capacity
+    Reconnecting reconnecting = 8;    // Gemini reconnect in progress
+    Reconnected reconnected = 9;      // Gemini reconnect succeeded
+    PongMessage pong = 10;             // Keepalive pong
+    ErrorMessage error = 11;          // Error event
+    VoiceVerified voice_verified = 12; // Voice verification result
+    SignupResult signup_result = 13;   // AEDE signup result
+    QualityLevel quality_level = 14;   // Quality gate feedback
+    VoiceSwitched voice_switched = 15; // Team voice handoff
+  }
+}
+
+message VoiceVerified {
+  string call_type = 1;   // "pitch" (new caller) or "returning" (known caller)
+  string voice_id = 2;   // UUID of the voice signature
+  string user_name = 3;  // Name if known (returning caller)
+  int32 call_count = 4;  // Total calls from this voice
+  float similarity = 5;  // Cosine similarity score (0..1)
+  bool is_new = 6;       // True if this is a new voice signature
+}
+
+message SignupResult {
+  string status = 1;         // "enrolled", "duplicate", "rejected"
+  string voice_id = 2;       // Voice signature UUID
+  string user_id = 3;        // User profile UUID
+  string enrollment_id = 4;  // AEDE enrollment certificate ID
+  string user_name = 5;      // Enrolled name
+  string error = 6;          // Error message if rejected/duplicate
+}
+
+message SessionReady {
+  string session_id = 1;    // Unique session identifier
+  int32 remaining_ms = 2;    // Remaining call time in ms
+}
+
+message SofiaSpeaking {
+  string text = 1;  // Transcript / caption of what Sofia is saying
+}
+
+message SofiaDone {}
+message ClearBuffer {}
+
+message TimeExceeded {
+  string message = 1;
+}
+
+message ServerOverloaded {
+  string message = 1;
+  string reason = 2;
+}
+
+message Reconnecting {
+  int32 attempt = 1;
+  int32 max_attempts = 2;
+}
+
+message Reconnected {}
+
+message PongMessage {
+  int64 server_ts = 1;
+}
+
+message ErrorMessage {
+  string message = 1;
+  string code = 2;
+}
+
+message QualityLevel {
+  string level = 1;    // "optimal", "good", "warning", "critical", "cutoff"
+  int32 elapsed = 2;   // Seconds spoken this turn
+  int32 remaining = 3; // Seconds remaining until cutoff
+  float pct = 4;       // Progress 0.0..1.0 to cutoff
+}
+
+message VoiceSwitched {
+  string from_voice = 1;  // Previous team member ID (e.g. "sofia")
+  string to_voice = 2;    // New team member ID (e.g. "atlas")
+  string to_name = 3;     // Display name (e.g. "Atlas")
+}
+
+// ─── Availability Check ─────────────────────────────────────────────────────
+message AvailabilityRequest {
+  string client_ip = 1;
+}
+
+message AvailabilityResponse {
+  bool available = 1;
+  bool allowed = 2;           // IP usage check passed
+  int32 remaining_ms = 3;      // Remaining call time for this IP
+  int32 max_usage_ms = 4;      // Total allowed usage
+  bool server_overloaded = 5;
+  string overload_reason = 6;
+  int32 active_calls = 7;
+  int32 max_calls = 8;
+}

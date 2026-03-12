@@ -1,0 +1,46 @@
+{
+  "project_info": {
+    "project_number": "991615318214",
+    "project_id": "heybotti",
+    "storage_bucket": "heybotti.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:991615318214:android:04ab806dded427de4ebfc7",
+        "android_client_info": {
+          "package_name": "com.example.heybotti_business"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "991615318214-mjllkigdkbru8ph8hufcn3ch70f6k07p.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBg3uPSyzBpKGofpbAV9JXohkNjX9D5HVE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "991615318214-mjllkigdkbru8ph8hufcn3ch70f6k07p.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "991615318214-1pbocj6st2mocp4rvshi0bk8jvsutd34.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "app.rork.heybotti_business"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
